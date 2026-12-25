@@ -1,0 +1,39 @@
+name: NEXORA
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ['nexora/**', '.github/workflows/nexora.yml']
+  pull_request:
+    paths: ['nexora/**', '.github/workflows/nexora.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: nexora
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: nexora/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:i18n
+      - run: npm run test:db
+      - name: Browser test
+        run: |
+          npm install --no-save playwright@1.66.1
+          npx playwright install --with-deps chromium
+          npm run test:e2e
