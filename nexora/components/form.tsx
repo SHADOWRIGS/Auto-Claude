@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { errorText } from '@/lib/errors'
+import { useT } from './i18n'
 
 type Props = {
   children?: ReactNode
@@ -14,6 +15,7 @@ type Props = {
 }
 
 export function Form({ children, submit, quiet, stay, onSubmit }: Props) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
@@ -30,7 +32,7 @@ export function Form({ children, submit, quiet, stay, onSubmit }: Props) {
       const message = await onSubmit(values)
       if (message) setDone(message)
     } catch (cause) {
-      setError(errorText(cause as Error))
+      setError(t(errorText(cause as Error)))
     } finally {
       setBusy(false)
     }
@@ -43,15 +45,16 @@ export function Form({ children, submit, quiet, stay, onSubmit }: Props) {
       {children}
       {error && <p className="error" role="alert">{error}</p>}
       {notice}
-      <button className={quiet ? 'quiet' : undefined} disabled={busy}>{busy ? 'Подождите…' : submit}</button>
+      <button className={quiet ? 'quiet' : undefined} disabled={busy}>{busy ? t('Подождите…') : submit}</button>
     </form>
   )
 }
 
 export function CodeField() {
+  const t = useT()
   return (
     <label>
-      Код из приложения
+      {t('Код из приложения')}
       <input className="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
     </label>
   )

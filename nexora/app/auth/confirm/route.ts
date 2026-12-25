@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
   else if (tokenHash && type) ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error
 
   // redirect() отдаёт относительный адрес: за обратным прокси домен не подменится.
-  if (!ok) redirect('/login?notice=link')
+  // Google возвращает сюда и отказ базы, например когда регистрация закрыта.
+  if (!ok) redirect(params.has('error') ? '/login?notice=closed' : '/login?notice=link')
   redirect(type === 'recovery' ? '/reset-password' : nextPath(params.get('next')))
 }

@@ -1,13 +1,15 @@
 import Link from 'next/link'
 import { AuthCard } from '@/components/shell'
 import { ForgotForm } from './form'
+import { getT } from '@/lib/i18n/server'
 
-export default function ForgotPage() {
+export default async function ForgotPage() {
+  const t = await getT()
   return (
-    <AuthCard title="Восстановление пароля">
+    <AuthCard title={t('Восстановление пароля')}>
       <ForgotForm />
       <p>
-        <Link href="/login">Вернуться ко входу</Link>
+        <Link href="/login">{t('Вернуться ко входу')}</Link>
       </p>
     </AuthCard>
   )

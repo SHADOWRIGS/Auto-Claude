@@ -44,17 +44,29 @@ export class AiError extends Error {
 // onText вызывается с пустой строкой, когда сервис начал ответ и расход уже возможен.
 type OnText = (text: string) => void
 
-export function answer(provider: Provider, run: Run, onText: OnText) {
-  return provider === 'claude' ? answerClaude(run, onText) : answerCompatible(provider, run, onText)
+export type Prompt = {
+  model_id: string
+  max_tokens: number
+  system: string
+  messages: { role: 'user' | 'assistant'; content: string }[]
+  json?: boolean
 }
 
-async function answerClaude(run: Run, onText: OnText): Promise<Answer> {
+export function answer(provider: Provider, run: Run, onText: OnText) {
+  return complete(provider, { ...run, system: systemPrompt(run) }, onText)
+}
+
+export function complete(provider: Provider, prompt: Prompt, onText: OnText = () => {}) {
+  return provider === 'claude' ? completeClaude(prompt, onText) : completeCompatible(provider, prompt, onText)
+}
+
+async function completeClaude(run: Prompt, onText: OnText): Promise<Answer> {
   const client = new Anthropic({ timeout: 100_000, maxRetries: 1 })
   const stream = client.beta.messages.stream({
     model: run.model_id,
     max_tokens: run.max_tokens,
     output_config: { effort: 'low' },
-    system: systemPrompt(run),
+    system: run.system,
     messages: run.messages,
     // Если модель отклонила безобидный запрос, API сам повторит его на запасной.
     betas: ['server-side-fallback-2026-07-01'],
@@ -86,7 +98,7 @@ type Chunk = {
   usage?: { prompt_tokens: number; total_tokens: number } | null
 }
 
-async function answerCompatible(provider: 'gemini' | 'deepseek', run: Run, onText: OnText): Promise<Answer> {
+async function completeCompatible(provider: 'gemini' | 'deepseek', run: Prompt, onText: OnText): Promise<Answer> {
   const response = await fetch(`${BASE[provider]()}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env[PROVIDERS[provider].key]}` },
@@ -96,7 +108,8 @@ async function answerCompatible(provider: 'gemini' | 'deepseek', run: Run, onTex
       reasoning_effort: 'low',
       stream: true,
       stream_options: { include_usage: true },
-      messages: [{ role: 'system', content: systemPrompt(run) }, ...run.messages],
+      messages: [{ role: 'system', content: run.system }, ...run.messages],
+      ...(run.json && { response_format: { type: 'json_object' } }),
     }),
     signal: AbortSignal.timeout(100_000),
   })

@@ -3,10 +3,12 @@
 import { useRouter } from 'next/navigation'
 import { Form } from '@/components/form'
 import { browserClient } from '@/lib/supabase-browser'
+import { useT } from '@/components/i18n'
 
 type Props = { enabled: boolean; daily: number; free: number; pro: number; owner: number }
 
 export function LimitsForm({ enabled, ...limits }: Props) {
+  const t = useT()
   const router = useRouter()
   const fields = [
     ['daily', 'Все вместе за день'],
@@ -16,7 +18,7 @@ export function LimitsForm({ enabled, ...limits }: Props) {
   ] as const
   return (
     <Form
-      submit="Сохранить"
+      submit={t('Сохранить')}
       stay
       onSubmit={async (values) => {
         const { error } = await browserClient().rpc('set_ai_limits', {
@@ -28,19 +30,19 @@ export function LimitsForm({ enabled, ...limits }: Props) {
         })
         if (error) throw error
         router.refresh()
-        return 'Сохранено'
+        return t('Сохранено')
       }}
     >
       <label className="check">
         <input type="checkbox" name="enabled" defaultChecked={enabled} />
-        Агенты включены
+        {t('Агенты включены')}
       </label>
       <fieldset>
-        <legend>Лимиты расходов, $</legend>
+        <legend>{t('Лимиты расходов, $')}</legend>
         <div className="fields">
           {fields.map(([name, label]) => (
             <label key={name}>
-              {label}
+              {t(label)}
               <input name={name} type="number" min={0} max={10000} step={0.01} defaultValue={limits[name]} required />
             </label>
           ))}

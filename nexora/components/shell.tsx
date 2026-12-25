@@ -1,15 +1,19 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
-import type { Session } from '@/lib/access'
-import type { Color } from '@/lib/agents'
-import { NavLink, Sidebar } from './nav'
-import { Orb } from './orb'
-import { SignOut } from './sign-out'
+import type { Viewer } from '@/lib/access'
+import { getT } from '@/lib/i18n/server'
+import { Icon } from './icons'
+import { NavLink } from './nav'
+import { LangSwitch } from './switches'
 
-export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+export async function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="auth">
+      <div className="auth-top">
+        <Link className="brand" href="/">Nexora</Link>
+        <LangSwitch />
+      </div>
       <main>
-        <p className="brand">NEXORA</p>
         <h1>{title}</h1>
         {children}
       </main>
@@ -17,50 +21,40 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
   )
 }
 
-export async function Shell({ session, title, children }: { session: Session; title?: string; children: ReactNode }) {
-  const { supabase, access } = session
-  const [agents, chats] = await Promise.all([
-    supabase.from('agents').select('id, name, color').order('created_at'),
-    supabase.from('conversations').select('id, title').order('updated_at', { ascending: false }).limit(12),
-  ])
+export async function Shell({ session, title, wide, children }: { session: Viewer; title?: string; wide?: boolean; children: ReactNode }) {
+  const t = await getT()
+  const { user } = session
+  const content = (
+    <main className={wide ? 'wide' : undefined}>
+      {title && <h1>{title}</h1>}
+      {children}
+    </main>
+  )
+  if (!user) {
+    return (
+      <div className="guest">
+        <header className="topbar">
+          <Link className="brand" href="/">Nexora</Link>
+          <LangSwitch />
+          <Link href="/login">{t('Войти')}</Link>
+        </header>
+        {content}
+      </div>
+    )
+  }
   return (
     <div className="shell">
-      <Sidebar>
-        <nav aria-label="Агенты">
-          <h2>Агенты</h2>
-          {agents.data?.map((agent) => (
-            <NavLink key={agent.id} href={`/agents/${agent.id}`}>
-              <Orb name={agent.name} color={agent.color as Color} />
-              <span className="clip">{agent.name}</span>
-            </NavLink>
-          ))}
-          <NavLink href="/agents/new">
-            <span className="orb plus" aria-hidden="true">+</span>
-            Новый агент
-          </NavLink>
+      <header className="side">
+        <Link className="brand" href="/feed">Nexora</Link>
+        <nav aria-label={t('Разделы')}>
+          <NavLink href="/feed"><Icon name="home" />{t('Лента')}</NavLink>
+          <NavLink href="/do"><Icon name="help" />{t('Помощник')}</NavLink>
+          <NavLink href="/create" className="make"><Icon name="plus" />{t('Создать')}</NavLink>
+          <NavLink href={`/u/${user.id}`}><Icon name="user" />{t('Профиль')}</NavLink>
+          <NavLink href="/settings"><Icon name="gear" />{t('Настройки')}</NavLink>
         </nav>
-        {!!chats.data?.length && (
-          <nav aria-label="Недавние чаты">
-            <h2>Недавние чаты</h2>
-            {chats.data.map((chat) => (
-              <NavLink key={chat.id} href={`/chat/${chat.id}`}>
-                <span className="clip">{chat.title}</span>
-              </NavLink>
-            ))}
-          </nav>
-        )}
-        <nav aria-label="Аккаунт" className="account">
-          <NavLink href="/profile">Профиль</NavLink>
-          <NavLink href="/billing">Тариф и оплата</NavLink>
-          <NavLink href="/security">Безопасность</NavLink>
-          {access.is_owner && <NavLink href="/owner">Панель владельца</NavLink>}
-          <SignOut />
-        </nav>
-      </Sidebar>
-      <main>
-        {title && <h1>{title}</h1>}
-        {children}
-      </main>
+      </header>
+      {content}
     </div>
   )
 }

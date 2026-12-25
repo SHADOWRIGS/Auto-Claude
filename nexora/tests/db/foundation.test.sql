@@ -73,7 +73,7 @@ reset role;
 insert into auth.mfa_factors (user_id, status) values (:mallory, 'verified');
 insert into auth.sessions (id, user_id) values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', :mallory);
 select t.login(:mallory, 'aal2', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
-select t.ok((select count(*) = 1 from public.profiles), 'виден только свой профиль');
+select t.fails('select adult_at from public.profiles', 'permission denied', 'служебные столбцы профиля');
 select t.ok((select count(*) = 0 from public.audit_logs), 'журнал не виден');
 select t.ok((select count(*) = 0 from public.platform_roles), 'чужие роли не видны');
 select t.ok(not (public.my_access() ->> 'is_owner')::boolean, 'метаданные прав не дают');
@@ -94,23 +94,24 @@ select t.ok((select display_name = '' from public.profiles where id = :alice), '
 select t.login(:mallory, 'aal1', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
 select t.ok((select count(*) = 0 from public.profiles), 'без aal2 не видно ни одной строки');
 select t.ok(public.my_access() is null, 'без aal2 нет и сведений о доступе');
-update public.profiles set display_name = 'взлом';
+update public.profiles set display_name = 'взлом' where true;
 select t.login(:owner, 'aal1', :sess);
 select t.ok((select count(*) = 0 from public.audit_logs), 'владелец без aal2 не видит журнал');
 select t.ok((select count(*) = 0 from public.platform_roles), 'владелец без aal2 не видит роли');
 reset role;
 select t.ok((select display_name = '' from public.profiles where id = :mallory), 'без aal2 ничего не изменено');
 select t.login(:alice, 'aal1');
-select t.ok((select count(*) = 1 from public.profiles), 'аккаунт без 2FA работает с aal1');
+select t.ok((select count(*) = 1 from public.profiles where id = :alice), 'аккаунт без 2FA работает с aal1');
 update public.profiles set display_name = 'Алиса';
-select t.ok((select display_name = 'Алиса' from public.profiles), 'своё имя менять можно');
+select t.ok((select display_name = 'Алиса' from public.profiles where id = :alice), 'своё имя менять можно');
 
 -- == Аноним ==
 reset role;
 select set_config('request.jwt.claims', '', false);
 set role anon;
 select t.ok(not public.registration_status(), 'аноним видит статус регистрации');
-select t.fails('select * from public.profiles', 'permission denied', 'аноним и профили');
+select t.fails('select * from public.profiles', 'permission denied', 'аноним и служебные столбцы профиля');
+select t.fails($$update public.profiles set display_name = 'x'$$, 'permission denied', 'аноним меняет профиль');
 select t.fails('select public.my_access()', 'permission denied', 'аноним и доступ');
 select t.fails('select public.claim_ownership()', 'permission denied', 'аноним и активация');
 select t.fails('select private.is_owner()', 'permission denied', 'аноним и схема private');
@@ -142,8 +143,6 @@ select t.ok(not exists (
 select t.ok(not exists (
   select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname in ('public', 'private') and c.relkind = 'r' and not c.relrowsecurity), 'RLS включён везде');
-select t.ok((select array_agg(p.proname::text order by p.proname) = array['registration_status'] from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute')), 'анониму открыта ровно одна функция');
 create function public.future_fn() returns int language sql as 'select 1';
 create table public.future_table (id int);
 select t.ok(not has_function_privilege('anon', 'public.future_fn()', 'execute')

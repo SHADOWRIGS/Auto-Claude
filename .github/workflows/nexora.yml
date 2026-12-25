@@ -30,6 +30,7 @@ jobs:
           cache-dependency-path: nexora/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test:i18n
       - run: npm run test:db
       - name: Browser test
         run: |

@@ -6,8 +6,10 @@ import { TEMPLATES } from '@/lib/agents'
 import { errorText } from '@/lib/errors'
 import { browserClient } from '@/lib/supabase-browser'
 import { Orb } from './orb'
+import { useT } from './i18n'
 
 export function TemplateGrid() {
+  const t = useT()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -17,7 +19,7 @@ export function TemplateGrid() {
     setBusy(true)
     const { data, error } = await browserClient()
       .from('agents')
-      .insert({ name, color, instructions, tone, template: key })
+      .insert({ name: t(name), color, instructions: t(instructions), tone, template: key })
       .select('id')
       .single()
     if (error) {
@@ -31,13 +33,13 @@ export function TemplateGrid() {
 
   return (
     <>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{t(error)}</p>}
       <div className="grid">
         {Object.entries(TEMPLATES).map(([key, template]) => (
           <button key={key} className={`card ${template.color}`} disabled={busy} onClick={() => create(key)}>
-            <Orb name={template.name} color={template.color} large />
-            <strong>{template.name}</strong>
-            <span className="muted">{template.about}</span>
+            <Orb name={t(template.name)} color={template.color} large />
+            <strong>{t(template.name)}</strong>
+            <span className="muted">{t(template.about)}</span>
           </button>
         ))}
       </div>

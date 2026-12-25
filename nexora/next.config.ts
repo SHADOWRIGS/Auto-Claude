@@ -7,7 +7,7 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:", // QR-код второго фактора приходит как data:
+  `img-src 'self' data: blob: ${supabase}`, // data: — QR-код, blob: — фото до загрузки
   `connect-src 'self' ${supabase}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",

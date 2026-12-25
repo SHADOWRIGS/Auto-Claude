@@ -9,8 +9,16 @@ export async function startFakeServices(port) {
 
   const reply = (question) => ['Начнём с **главного**. ', `Вы спросили: «${question}». `, '\n\n1. Выберите одно дело\n2. Выделите на него час\n3. Остальное перенесите']
 
+  // Создание поста и помощник просят JSON.
+  function made(system, text) {
+    if (text.includes('поддельный паспорт')) return { refused: true }
+    if (system.includes('"palette"')) return { title: 'Рыжий кот открывает школу', text: `Готово по идее: ${text}`, emoji: '🐈', palette: 'coral', pattern: 'rays' }
+    if (system.includes('"questions"')) return { questions: ['Когда праздник?', 'Кого приглашаем?'] }
+    return { result: `Готовый текст.\n\n${text}` }
+  }
+
   // Формат OpenAI Chat Completions: так отвечают Gemini и DeepSeek.
-  function compatible({ model, messages: [system, ...messages] }, response) {
+  function compatible({ model, response_format, messages: [system, ...messages] }, response) {
     state.prompts.push({ model, system: system.content, messages })
     if (state.fail) {
       const [status, message] = state.fail
@@ -19,7 +27,8 @@ export async function startFakeServices(port) {
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const chunk = (delta, rest) => response.write(`data: ${JSON.stringify({ model, choices: [{ index: 0, delta, finish_reason: null, ...rest }] })}\n\n`)
-    for (const content of reply(messages.at(-1).content)) chunk({ content })
+    const last = messages.at(-1).content
+    for (const content of response_format ? [JSON.stringify(made(system.content, last))] : reply(last)) chunk({ content })
     setTimeout(() => {
       chunk({}, { finish_reason: 'stop' })
       // 60 токенов размышлений видны только в общей сумме.

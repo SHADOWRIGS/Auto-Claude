@@ -103,6 +103,7 @@ export async function startFakeSupabase(port) {
   }
 
   async function auth(method, path, query, body, token) {
+    if (path === '/settings') return { external: { email: true, google: false, phone: false } }
     if (path === '/signup') {
       let user
       try {
@@ -219,21 +220,60 @@ export async function startFakeSupabase(port) {
     return rows[0]
   }
 
+  // Хранилище: права проверяют политики storage.objects, сами файлы лежат в памяти.
+  const files = new Map()
+  async function storage(method, path, request, token) {
+    const claims = claimsOf(token)
+    const run = (sql, params) => asRole(claims ? 'authenticated' : 'anon', claims, sql, params)
+    const json = async () => JSON.parse((await request.text()) || '{}')
+    if (path === '/object/sign/photos') {
+      const { paths } = await json()
+      const rows = await run('select name from storage.objects where bucket_id = $1 and name = any($2)', ['photos', paths])
+      return paths.map((name) => (rows.some((row) => row.name === name)
+        ? { path: name, error: null, signedURL: `/object/sign/photos/${name}?token=${sign({ name })}` }
+        : { path: name, error: 'Either the object does not exist or you do not have access to it', signedURL: null }))
+    }
+    if (path === '/object/list/photos') {
+      const { prefix } = await json()
+      return (await run("select id, name from storage.objects where bucket_id = 'photos' and name like $1", [`${prefix}/%`]))
+        .map((row) => ({ ...row, name: row.name.split('/').at(-1) }))
+    }
+    if (method === 'DELETE') {
+      const { prefixes } = await json()
+      const rows = await run("delete from storage.objects where bucket_id = 'photos' and name = any($1) returning name", [prefixes])
+      for (const { name } of rows) files.delete(name)
+      return rows
+    }
+    const name = path.replace('/object/photos/', '')
+    const form = await request.formData()
+    const file = [...form.values()].find((value) => typeof value !== 'string')
+    await run("insert into storage.objects (bucket_id, name) values ('photos', $1)", [name])
+    files.set(name, Buffer.from(await file.arrayBuffer()))
+    return { Key: `photos/${name}` }
+  }
+
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     response.setHeader('Access-Control-Allow-Origin', '*')
     response.setHeader('Access-Control-Allow-Headers', request.headers['access-control-request-headers'] ?? '*')
     response.setHeader('Access-Control-Allow-Methods', '*')
     if (request.method === 'OPTIONS') return response.end()
-    let raw = ''
-    for await (const chunk of request) raw += chunk
+    if (request.method === 'GET' && url.pathname.startsWith('/storage/v1/object/sign/photos/')) {
+      const file = files.get(claimsOf(url.searchParams.get('token') ?? '')?.name)
+      return response.writeHead(file ? 200 : 400, { 'Content-Type': 'image/jpeg' }).end(file)
+    }
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const raw = Buffer.concat(chunks)
     const token = request.headers.authorization?.replace('Bearer ', '')
-    const [, service, path] = url.pathname.match(/^\/(auth|rest)\/v1(\/.*)$/) ?? []
+    const [, service, path] = url.pathname.match(/^\/(auth|rest|storage)\/v1(\/.*)$/) ?? []
     let status = 200
     let result
     try {
-      result = await (service === 'auth' ? auth : rest)(request.method, path, url.searchParams, raw ? JSON.parse(raw) : {}, token,
-        request.headers.accept?.includes('vnd.pgrst.object'))
+      result = service === 'storage'
+        ? await storage(request.method, path, new Response(raw, { headers: { 'Content-Type': request.headers['content-type'] ?? '' } }), token)
+        : await (service === 'auth' ? auth : rest)(request.method, path, url.searchParams, raw.length ? JSON.parse(raw) : {}, token,
+          request.headers.accept?.includes('vnd.pgrst.object'))
     } catch (error) {
       status = error.status ?? 400
       result = { code: error.code, error_code: error.code, msg: error.message, message: error.message }
@@ -243,6 +283,7 @@ export async function startFakeSupabase(port) {
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
   return {
     mails,
+    files,
     q,
     async close() {
       server.closeAllConnections()

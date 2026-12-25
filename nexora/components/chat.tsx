@@ -9,6 +9,7 @@ import type { ChatEvent } from '@/lib/chat-events'
 import { errorText } from '@/lib/errors'
 import { browserClient } from '@/lib/supabase-browser'
 import { Orb } from './orb'
+import { useT } from './i18n'
 
 export type Message = { id: number | string; role: 'user' | 'assistant'; content: string }
 
@@ -35,9 +36,10 @@ async function* readEvents(body: ReadableStream<BufferSource>) {
   }
 }
 
-type Props = { agent: Agent; conversation?: string; initial: Message[]; notice: string }
+type Props = { agent: Agent; conversation?: string; initial: Message[]; notice: string | null }
 
 export function Chat({ agent, conversation, initial, notice }: Props) {
+  const t = useT()
   const router = useRouter()
   const [messages, setMessages] = useState(initial)
   const moved = conversation !== undefined && carried.chat === conversation
@@ -89,7 +91,7 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
         if (event.type === 'error') throw new Error(event.code)
         if (event.type === 'done') {
           finished = true
-          if (event.note) setNote(NOTES[event.note])
+          if (event.note) setNote(t(NOTES[event.note]))
         }
       }
       if (!finished) throw new Error('ai_failed')
@@ -100,7 +102,7 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
       }
       router.refresh() // обновляет список чатов в меню
     } catch (cause) {
-      setError(errorText(cause as Error))
+      setError(t(errorText(cause as Error)))
       setMessages((list) => list.filter((message) => message !== question))
       setDraft(text)
     } finally {
@@ -110,7 +112,7 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
 
   async function removeChat() {
     const { error } = await browserClient().from('conversations').delete().eq('id', current.current!)
-    if (error) return setError(errorText(error))
+    if (error) return setError(t(errorText(error)))
     router.push(`/agents/${agent.id}`)
     router.refresh()
   }
@@ -129,14 +131,14 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
       <div className="chat-head">
         <Orb name={agent.name} color={agent.color} />
         <h1 className="clip">{agent.name}</h1>
-        <Link href={`/agents/${agent.id}/settings`}>Настроить</Link>
+        <Link href={`/agents/${agent.id}/settings`}>{t('Настроить')}</Link>
         {messages.length > 0 && (
           <>
-            <a href={`/agents/${agent.id}`}>Новый чат</a>
+            <a href={`/agents/${agent.id}`}>{t('Новый чат')}</a>
             {confirming ? (
-              <button className="link danger" onClick={removeChat}>Точно удалить?</button>
+              <button className="link danger" onClick={removeChat}>{t('Точно удалить?')}</button>
             ) : (
-              <button className="link" onClick={() => setConfirming(true)}>Удалить</button>
+              <button className="link" onClick={() => setConfirming(true)}>{t('Удалить')}</button>
             )}
           </>
         )}
@@ -145,15 +147,15 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
       {empty ? (
         <div className="chat-empty">
           <Orb name={agent.name} color={agent.color} large />
-          <p className="lead">{TEMPLATES[agent.template]?.about}</p>
+          <p className="lead">{t(TEMPLATES[agent.template]?.about ?? '')}</p>
           <div className="starters">
             {TEMPLATES[agent.template]?.starters.map((text) => (
-              <button key={text} className="quiet" onClick={() => send(text)}>{text}</button>
+              <button key={text} className="quiet" onClick={() => send(t(text))}>{t(text)}</button>
             ))}
           </div>
         </div>
       ) : (
-        <div className="messages" role="log" aria-label="Переписка">
+        <div className="messages" role="log" aria-label={t('Переписка')}>
           {messages.map((message) =>
             message.role === 'user' ? (
               <div key={message.id} className="bubble user">
@@ -166,7 +168,7 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
           )}
           {answer !== null && (
             <div className="bubble agent">
-              {answer ? <Markdown>{answer}</Markdown> : <p className="thinking" role="status">Думает…</p>}
+              {answer ? <Markdown>{answer}</Markdown> : <p className="thinking" role="status">{t('Думает…')}</p>}
             </div>
           )}
         </div>
@@ -179,17 +181,17 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
         <div className="composer-box">
           <textarea
             ref={input}
-            aria-label="Сообщение"
-            placeholder={`Напишите агенту «${agent.name}»`}
+            aria-label={t('Сообщение')}
+            placeholder={t('Напишите агенту «{name}»', { name: agent.name })}
             rows={2}
             maxLength={4000}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
           />
-          <button disabled={answer !== null || !draft.trim()}>Отправить</button>
+          <button disabled={answer !== null || !draft.trim()}>{t('Отправить')}</button>
         </div>
-        <p className="hint">Отвечает AI и может ошибаться. {notice}</p>
+        <p className="hint">{t('Отвечает AI и может ошибаться.')} {t(notice ?? 'AI ещё не подключён.')}</p>
       </form>
     </div>
   )
@@ -197,12 +199,13 @@ export function Chat({ agent, conversation, initial, notice }: Props) {
 
 function Remember({ agent, conversation, text }: { agent: string; conversation: { current?: string }; text: string }) {
   const [state, setState] = useState('')
+  const t = useT()
   if (text.length > 300) return null // длиннее факт не бывает
   async function save() {
     const { error } = await browserClient()
       .from('agent_memories')
       .insert({ agent_id: agent, content: text, conversation_id: conversation.current ?? null })
-    setState(error ? errorText(error) : 'Запомнил')
+    setState(error ? t(errorText(error)) : t('Запомнил'))
   }
-  return state ? <span className="hint" role="status">{state}</span> : <button className="link" onClick={save}>Запомнить</button>
+  return state ? <span className="hint" role="status">{state}</span> : <button className="link" onClick={save}>{t('Запомнить')}</button>
 }

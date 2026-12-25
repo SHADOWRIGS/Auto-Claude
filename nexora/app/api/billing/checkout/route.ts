@@ -1,5 +1,6 @@
 import { billingReady } from '@/lib/config'
-import { sameOrigin, stripeClient } from '@/lib/stripe'
+import { sameOrigin } from '@/lib/same-origin'
+import { stripeClient } from '@/lib/stripe'
 import { serverClient } from '@/lib/supabase-server'
 
 const ACTIVE = ['active', 'trialing', 'past_due']

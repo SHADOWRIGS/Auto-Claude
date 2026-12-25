@@ -124,8 +124,8 @@ set role anon;
 select t.fails('select * from public.agents', 'permission denied', 'аноним и агенты');
 select t.fails('select public.my_usage()', 'permission denied', 'аноним и тариф');
 reset role;
-select t.ok((select array_agg(p.proname::text order by p.proname) = array['registration_status'] from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute')), 'анониму открыта ровно одна функция');
+select t.ok((select array_agg(p.proname::text order by p.proname) = array['can_see', 'feed', 'knows', 'post_comments', 'profile_card', 'registration_status', 'start_guest_run'] from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute')), 'анониму открыты только эти функции');
 select t.ok((select array_agg(p.proname::text order by p.proname) = array['apply_subscription', 'finish_ai_run'] from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname in ('public', 'private') and has_function_privilege('service_role', p.oid, 'execute')), 'серверу открыты ровно две функции');
 \o

@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { CodeField, Form } from '@/components/form'
 import { errorText } from '@/lib/errors'
 import { browserClient } from '@/lib/supabase-browser'
+import { useT } from '@/components/i18n'
 
 type Factor = { id: string; name: string }
 type Pending = { id: string; qr: string; secret: string }
 
 export function Factors({ factors }: { factors: Factor[] }) {
+  const t = useT()
   const [pending, setPending] = useState<Pending | null>(null)
   const [removing, setRemoving] = useState('')
   const [error, setError] = useState('')
@@ -21,7 +23,7 @@ export function Factors({ factors }: { factors: Factor[] }) {
     for (const factor of existing.all.filter((item) => item.status === 'unverified')) {
       await mfa.unenroll({ factorId: factor.id })
     }
-    const { data, error } = await mfa.enroll({ factorType: 'totp', friendlyName: name.trim(), issuer: 'NEXORA' })
+    const { data, error } = await mfa.enroll({ factorType: 'totp', friendlyName: name.trim(), issuer: 'Nexora' })
     if (error) throw error
     setPending({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret })
   }
@@ -43,10 +45,10 @@ export function Factors({ factors }: { factors: Factor[] }) {
   return (
     <>
       <section>
-        <h2>Устройства для второго шага</h2>
-        {factors.length === 0 && <p>Пока ни одного. Без второго фактора вход защищён только паролем.</p>}
+        <h2>{t('Устройства для второго шага')}</h2>
+        {factors.length === 0 && <p>{t('Пока ни одного. Без второго фактора вход защищён только паролем.')}</p>}
         {factors.length === 1 && (
-          <p>Добавьте запасное устройство: резервных кодов нет, и потеря телефона закроет вход.</p>
+          <p>{t('Добавьте запасное устройство: резервных кодов нет, и потеря телефона закроет вход.')}</p>
         )}
         <ul className="list">
           {factors.map((factor) => (
@@ -54,37 +56,37 @@ export function Factors({ factors }: { factors: Factor[] }) {
               <span>{factor.name}</span>
               {removing === factor.id ? (
                 <span className="row">
-                  <button onClick={() => remove(factor.id)}>Да, отключить</button>
-                  <button className="quiet" onClick={() => setRemoving('')}>Оставить</button>
+                  <button onClick={() => remove(factor.id)}>{t('Да, отключить')}</button>
+                  <button className="quiet" onClick={() => setRemoving('')}>{t('Оставить')}</button>
                 </span>
               ) : (
-                <button className="quiet" onClick={() => setRemoving(factor.id)}>Отключить</button>
+                <button className="quiet" onClick={() => setRemoving(factor.id)}>{t('Отключить')}</button>
               )}
             </li>
           ))}
         </ul>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="error" role="alert">{t(error)}</p>}
       </section>
 
       <section>
-        <h2>{factors.length === 0 ? 'Подключить устройство' : 'Добавить запасное устройство'}</h2>
+        <h2>{factors.length === 0 ? t('Подключить устройство') : t('Добавить запасное устройство')}</h2>
         {pending ? (
           <>
-            <p>Отсканируйте QR-код в приложении для кодов, например Google Authenticator, и введите 6 цифр.</p>
+            <p>{t('Отсканируйте QR-код в приложении для кодов, например Google Authenticator, и введите 6 цифр.')}</p>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="qr" src={pending.qr} alt="QR-код для приложения-аутентификатора" />
+            <img className="qr" src={pending.qr} alt={t('QR-код для приложения-аутентификатора')} />
             <p>
-              Или введите ключ вручную: <code data-testid="totp-secret">{pending.secret}</code>
+              {t('Или введите ключ вручную:')} <code data-testid="totp-secret">{pending.secret}</code>
             </p>
-            <Form key="verify" submit="Подключить" onSubmit={verify}>
+            <Form key="verify" submit={t('Подключить')} onSubmit={verify}>
               <CodeField />
             </Form>
           </>
         ) : (
-          <Form key="enroll" submit="Показать QR-код" onSubmit={enroll}>
+          <Form key="enroll" submit={t('Показать QR-код')} onSubmit={enroll}>
             <label>
-              Название устройства
-              <input name="name" maxLength={40} defaultValue={factors.length === 0 ? 'Телефон' : 'Запасное'} required />
+              {t('Название устройства')}
+              <input name="name" maxLength={40} defaultValue={factors.length === 0 ? t('Телефон') : t('Запасное')} required />
             </label>
           </Form>
         )}

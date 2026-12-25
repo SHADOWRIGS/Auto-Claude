@@ -11,14 +11,13 @@ export const PROVIDERS = {
 export type Provider = keyof typeof PROVIDERS
 
 export function aiProvider(): Provider | null {
-  if (!has('SUPABASE_SECRET_KEY')) return null
   const ready = (Object.keys(PROVIDERS) as Provider[]).filter((provider) => has(PROVIDERS[provider].key))
   return ready.find((provider) => provider === process.env.AI_PROVIDER) ?? ready[0] ?? null
 }
 
 export function aiNotice() {
   const provider = aiProvider()
-  return provider ? PROVIDERS[provider].notice : 'Агент ещё не подключён.'
+  return provider ? PROVIDERS[provider].notice : null
 }
 
 export const billingReady = () => has('STRIPE_SECRET_KEY', 'STRIPE_PRICE_PRO', 'STRIPE_WEBHOOK_SECRET', 'SUPABASE_SECRET_KEY')

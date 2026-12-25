@@ -2,7 +2,7 @@ import { after, type NextRequest } from 'next/server'
 import { AiError, answer, type Answer, type Run } from '@/lib/ai'
 import type { ChatEvent } from '@/lib/chat-events'
 import { aiProvider } from '@/lib/config'
-import { serviceClient } from '@/lib/service'
+import { finishRun } from '@/lib/finish-run'
 import { serverClient } from '@/lib/supabase-server'
 
 export const maxDuration = 120
@@ -58,16 +58,11 @@ export async function POST(request: NextRequest) {
     // До начала ответа ничего не потрачено. После обрыва расход неизвестен,
     // и база оставляет верхнюю оценку.
     const unknown = started ? null : 0
-    const { error } = await serviceClient().rpc('finish_ai_run', {
-      p_run: run.run_id,
-      p_ok: result !== null && !result.refused,
-      p_text: result ? result.text : streamed,
-      p_input: result ? result.input : unknown,
-      p_output: result ? result.output : unknown,
-    })
-    if (error) console.error('finish_ai_run failed', run.run_id, error.message)
+    const saved = await finishRun(
+      supabase, run.run_id, result !== null && !result.refused, result ? result.text : streamed,
+      result ? result.input : unknown, result ? result.output : unknown)
 
-    if (!result || error) send({ type: 'error', code })
+    if (!result || !saved) send({ type: 'error', code })
     else send({ type: 'done', ...(result.refused ? { note: 'refused' } : result.cut && { note: 'cut' }) })
     if (open) controller.close()
     open = false
