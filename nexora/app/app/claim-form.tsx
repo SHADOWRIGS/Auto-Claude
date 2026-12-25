@@ -12,8 +12,6 @@ export function ClaimForm() {
         if (error) throw error
         window.location.assign('/owner')
       }}
-    >
-      {null}
-    </Form>
+    />
   )
 }

@@ -2,6 +2,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Shell } from '@/components/shell'
 import { requireAccess } from '@/lib/access'
+import { aiReady, billingReady } from '@/lib/config'
+import { proPrice } from '@/lib/stripe'
+import { LimitsForm } from './limits-form'
 import { RegistrationToggle } from './registration-toggle'
 
 const ACTIONS: Record<string, string> = {
@@ -10,36 +13,76 @@ const ACTIONS: Record<string, string> = {
   'user.registered': 'Новый аккаунт',
   'registration.opened': 'Регистрация открыта',
   'registration.closed': 'Регистрация закрыта',
+  'ai.limits_changed': 'Изменены настройки AI',
+  'subscription.changed': 'Изменилась подписка',
 }
 
-type Overview = { registration_open: boolean; user_count: number; factor_count: number }
+type Overview = {
+  registration_open: boolean
+  user_count: number
+  factor_count: number
+  subscriber_count: number
+  ai_enabled: boolean
+  ai_daily_usd: number
+  ai_today_usd: number
+  ai_month_usd: number
+  free_usd: number
+  pro_usd: number
+  owner_usd: number
+}
+
+const usd = (value: number) => `$${value.toFixed(2)}`
 
 export default async function OwnerPage() {
-  const { supabase, access } = await requireAccess('/owner')
+  const session = await requireAccess('/owner')
+  const { supabase, access } = session
   if (!access.is_owner) redirect('/app')
-  const [overview, logs] = await Promise.all([
+  const paid = billingReady()
+  const [overview, logs, price] = await Promise.all([
     supabase.rpc('owner_overview'),
     supabase.from('audit_logs').select('id, created_at, actor_id, action').order('id', { ascending: false }).limit(50),
+    paid ? proPrice() : null,
   ])
   if (overview.error || logs.error) throw new Error((overview.error ?? logs.error)?.message)
-  const { registration_open, user_count, factor_count } = overview.data as Overview
+  const data = overview.data as Overview
+  const live = /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY ?? '')
 
   return (
-    <Shell title="Панель владельца" owner>
+    <Shell session={session} title="Панель владельца">
+      <dl className="stats">
+        <div><dt>Аккаунтов</dt><dd>{data.user_count}</dd></div>
+        <div><dt>Подписок Pro</dt><dd>{data.subscriber_count}</dd></div>
+        <div><dt>AI сегодня</dt><dd>{usd(data.ai_today_usd)}</dd></div>
+        <div><dt>AI за месяц</dt><dd>{usd(data.ai_month_usd)}</dd></div>
+      </dl>
       <section>
         <h2>Регистрация</h2>
-        <p>{registration_open ? 'Открыта: аккаунт может создать любой.' : 'Закрыта: новые аккаунты отклоняет сама база.'}</p>
-        {!registration_open && factor_count < 2 ? (
+        <p>{data.registration_open ? 'Открыта: аккаунт может создать любой.' : 'Закрыта: новые аккаунты отклоняет сама база.'}</p>
+        {!data.registration_open && data.factor_count < 2 ? (
           <p>
             Чтобы открыть регистрацию, <Link href="/security">добавьте запасное устройство</Link>.
           </p>
         ) : (
-          <RegistrationToggle open={registration_open} />
+          <RegistrationToggle open={data.registration_open} />
         )}
       </section>
       <section>
-        <h2>Аккаунтов</h2>
-        <p>{user_count}</p>
+        <h2>Агенты</h2>
+        <p className="muted">
+          {aiReady() ? 'Ключ Claude API подключён.' : 'Агенты не отвечают: добавьте ANTHROPIC_API_KEY и SUPABASE_SECRET_KEY в настройки хостинга.'}
+        </p>
+        <LimitsForm enabled={data.ai_enabled} daily={data.ai_daily_usd} free={data.free_usd} pro={data.pro_usd} owner={data.owner_usd} />
+      </section>
+      <section>
+        <h2>Оплата</h2>
+        {!paid && <p>Не подключена. Ключи Stripe добавляются в настройках хостинга, список есть в README.</p>}
+        {paid && !price && <p className="error">Stripe не отдал цену Pro. Проверьте STRIPE_SECRET_KEY и STRIPE_PRICE_PRO.</p>}
+        {paid && price && (
+          <p>
+            {live ? 'Настоящие платежи.' : 'Тестовый режим: деньги не списываются.'} Pro стоит {price}.
+          </p>
+        )}
+        <p className="muted">Цена, возвраты и счета меняются в <a href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">панели Stripe</a>.</p>
       </section>
       <section>
         <h2>Журнал</h2>

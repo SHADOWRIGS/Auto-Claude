@@ -37,6 +37,8 @@ class ApiError extends Error {
   }
 }
 
+export const SERVICE_KEY = 'test-service-key'
+
 export async function startFakeSupabase(port) {
   const pool = new pg.Pool({ max: 5 })
   const q = async (sql, params) => (await pool.query(sql, params)).rows
@@ -180,9 +182,9 @@ export async function startFakeSupabase(port) {
     return issue(userId, session.id)
   }
 
-  async function rest(method, path, query, body, token) {
+  async function rest(method, path, query, body, token, single) {
     const claims = claimsOf(token)
-    const role = claims ? 'authenticated' : 'anon'
+    const role = token === SERVICE_KEY ? 'service_role' : claims ? 'authenticated' : 'anon'
     const name = path.match(/^\/(?:rpc\/)?(\w+)$/)[1]
     if (path.startsWith('/rpc/')) {
       const keys = Object.keys(body)
@@ -190,12 +192,31 @@ export async function startFakeSupabase(port) {
       const [row] = await asRole(role, claims, `select public.${name}(${args}) as result`, Object.values(body))
       return row.result === '' ? null : row.result
     }
-    if (method !== 'GET') throw new ApiError(405, 'unsupported', 'Not supported by the fake')
-    const columns = query.get('select').split(',').map((column) => pg.escapeIdentifier(column)).join(', ')
-    const [order, direction] = (query.get('order') ?? '').split('.')
-    return asRole(role, claims, `select ${columns} from public.${name}
-      ${order ? `order by ${pg.escapeIdentifier(order)} ${direction === 'desc' ? 'desc' : 'asc'}` : ''}
-      limit ${Number(query.get('limit') ?? 1000)}`)
+    const params = []
+    const param = (value) => `$${params.push(value)}`
+    const id = pg.escapeIdentifier
+    const list = (text) => text.split(',').map((column) => id(column.trim())).join(', ')
+    const returning = query.has('select') ? `returning ${list(query.get('select'))}` : ''
+    const filters = [...query].filter(([, value]) => value.startsWith('eq.'))
+    const where = () => (filters.length ? `where ${filters.map(([key, value]) => `${id(key)} = ${param(value.slice(3))}`).join(' and ')}` : '')
+    let sql
+    if (method === 'GET') {
+      const [order, direction] = (query.get('order') ?? '').split('.')
+      sql = `select ${list(query.get('select'))} from public.${name} ${where()}
+        ${order ? `order by ${id(order)} ${direction === 'desc' ? 'desc' : 'asc'}` : ''} limit ${Number(query.get('limit') ?? 1000)}`
+    } else if (method === 'POST') {
+      const keys = Object.keys(body)
+      sql = `insert into public.${name} (${keys.map(id).join(', ')}) values (${keys.map((key) => param(body[key])).join(', ')}) ${returning}`
+    } else {
+      // Как safeupdate в Supabase: менять и удалять можно только с условием.
+      if (!filters.length) throw new ApiError(400, '21000', `${method} requires a WHERE clause`)
+      const set = method === 'PATCH' && Object.keys(body).map((key) => `${id(key)} = ${param(body[key])}`).join(', ')
+      sql = method === 'PATCH' ? `update public.${name} set ${set} ${where()} ${returning}` : `delete from public.${name} ${where()} ${returning}`
+    }
+    const rows = await asRole(role, claims, sql, params)
+    if (!single) return rows
+    if (rows.length !== 1) throw new ApiError(406, 'PGRST116', 'Cannot coerce the result to a single JSON object')
+    return rows[0]
   }
 
   const server = createServer(async (request, response) => {
@@ -211,7 +232,8 @@ export async function startFakeSupabase(port) {
     let status = 200
     let result
     try {
-      result = await (service === 'auth' ? auth : rest)(request.method, path, url.searchParams, raw ? JSON.parse(raw) : {}, token)
+      result = await (service === 'auth' ? auth : rest)(request.method, path, url.searchParams, raw ? JSON.parse(raw) : {}, token,
+        request.headers.accept?.includes('vnd.pgrst.object'))
     } catch (error) {
       status = error.status ?? 400
       result = { code: error.code, error_code: error.code, msg: error.message, message: error.message }

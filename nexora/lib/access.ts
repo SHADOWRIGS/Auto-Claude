@@ -1,12 +1,12 @@
 import 'server-only'
 import { redirect } from 'next/navigation'
 import { serverClient } from './supabase-server'
-import type { NextPath } from './next-path'
 
 export type Access = { is_owner: boolean; can_claim: boolean; factor_count: number }
+export type Session = Awaited<ReturnType<typeof requireAccess>>
 
 // Это навигация, а не защита: данные закрывает RLS в базе.
-export async function requireAccess(path: NextPath) {
+export async function requireAccess(path: string) {
   const supabase = await serverClient()
   const { data } = await supabase.auth.getUser()
   if (!data.user) redirect('/login')

@@ -12,8 +12,6 @@ export function RegistrationToggle({ open }: { open: boolean }) {
         if (error) throw error
         window.location.reload()
       }}
-    >
-      {null}
-    </Form>
+    />
   )
 }

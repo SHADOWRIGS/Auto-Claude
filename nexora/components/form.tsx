@@ -4,13 +4,16 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { errorText } from '@/lib/errors'
 
 type Props = {
-  children: ReactNode
+  children?: ReactNode
   submit: string
+  quiet?: boolean
+  // Оставить форму на экране после успеха, например в настройках.
+  stay?: boolean
   // Возвращает текст успеха или ничего, если страница уже меняется.
   onSubmit: (values: Record<string, string>) => Promise<string | void>
 }
 
-export function Form({ children, submit, onSubmit }: Props) {
+export function Form({ children, submit, quiet, stay, onSubmit }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
@@ -22,6 +25,7 @@ export function Form({ children, submit, onSubmit }: Props) {
     )
     setBusy(true)
     setError('')
+    setDone('')
     try {
       const message = await onSubmit(values)
       if (message) setDone(message)
@@ -32,12 +36,14 @@ export function Form({ children, submit, onSubmit }: Props) {
     }
   }
 
-  if (done) return <p className="notice" role="status">{done}</p>
+  const notice = done && <p className="notice" role="status">{done}</p>
+  if (done && !stay) return notice
   return (
-    <form method="post" onSubmit={handle}>
+    <form method="post" onSubmit={handle} onChange={() => setDone('')}>
       {children}
       {error && <p className="error" role="alert">{error}</p>}
-      <button disabled={busy}>{busy ? 'Подождите…' : submit}</button>
+      {notice}
+      <button className={quiet ? 'quiet' : undefined} disabled={busy}>{busy ? 'Подождите…' : submit}</button>
     </form>
   )
 }
@@ -46,7 +52,7 @@ export function CodeField() {
   return (
     <label>
       Код из приложения
-      <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+      <input className="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
     </label>
   )
 }
