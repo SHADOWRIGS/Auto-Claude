@@ -1,18 +1,34 @@
-// Имитация Claude API и Stripe. Отвечает только на то, что вызывает приложение.
+// Имитация Gemini, Claude API и Stripe. Отвечает только на то, что вызывает приложение.
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 
 export const WEBHOOK_SECRET = 'whsec_test'
 
 export async function startFakeServices(port) {
-  const state = { prompts: [], failNext: false, delay: 0, checkout: null, subscription: null }
+  const state = { prompts: [], fail: null, delay: 0, checkout: null, subscription: null }
+
+  const reply = (question) => ['Начнём с **главного**. ', `Вы спросили: «${question}». `, '\n\n1. Выберите одно дело\n2. Выделите на него час\n3. Остальное перенесите']
+
+  // Формат OpenAI Chat Completions: так отвечают Gemini и DeepSeek.
+  function compatible({ model, messages: [system, ...messages] }, response) {
+    state.prompts.push({ model, system: system.content, messages })
+    if (state.fail) {
+      const [status, message] = state.fail
+      state.fail = null
+      return response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message } }))
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const chunk = (delta, rest) => response.write(`data: ${JSON.stringify({ model, choices: [{ index: 0, delta, finish_reason: null, ...rest }] })}\n\n`)
+    for (const content of reply(messages.at(-1).content)) chunk({ content })
+    setTimeout(() => {
+      chunk({}, { finish_reason: 'stop' })
+      // 60 токенов размышлений видны только в общей сумме.
+      response.end(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 500, completion_tokens: 40, total_tokens: 600 } })}\n\ndata: [DONE]\n\n`)
+    }, state.delay)
+  }
 
   function claude(body, response) {
     state.prompts.push(body)
-    if (state.failNext) {
-      state.failNext = false
-      return response.writeHead(400, { 'Content-Type': 'application/json' }).end('{"type":"error","error":{"type":"invalid_request_error","message":"test failure"}}')
-    }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const event = (data) => response.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`)
     const question = body.messages.at(-1).content
@@ -21,7 +37,7 @@ export async function startFakeServices(port) {
     event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } })
     event({ type: 'content_block_stop', index: 0 })
     event({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })
-    for (const text of ['Начнём с **главного**. ', `Вы спросили: «${question}». `, '\n\n1. Выберите одно дело\n2. Выделите на него час\n3. Остальное перенесите']) {
+    for (const text of reply(question)) {
       event({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } })
     }
     setTimeout(() => {
@@ -47,6 +63,7 @@ export async function startFakeServices(port) {
     let raw = ''
     for await (const chunk of request) raw += chunk
     const { pathname } = new URL(request.url, 'http://localhost')
+    if (pathname === '/openai/chat/completions') return compatible(JSON.parse(raw), response)
     if (pathname === '/v1/messages') return claude(JSON.parse(raw), response)
     const result = stripe(request.method, pathname, new URLSearchParams(raw))
     response.writeHead(result ? 200 : 404, { 'Content-Type': 'application/json' })

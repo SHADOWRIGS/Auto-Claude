@@ -1,5 +1,6 @@
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
+import { PROVIDERS, type Provider } from './config'
 
 // То, что возвращает start_ai_run.
 export type Run = {
@@ -33,7 +34,21 @@ function systemPrompt({ agent, memories }: Run) {
 
 export type Answer = { text: string; refused: boolean; cut: boolean; input: number; output: number }
 
-export async function answer(run: Run, onText: (text: string) => void): Promise<Answer> {
+// Отказ AI-сервиса, который человеку стоит объяснить. Код расшифрован в lib/errors.ts.
+export class AiError extends Error {
+  constructor(readonly code: 'ai_busy' | 'ai_key' | 'ai_failed', message: string) {
+    super(message)
+  }
+}
+
+// onText вызывается с пустой строкой, когда сервис начал ответ и расход уже возможен.
+type OnText = (text: string) => void
+
+export function answer(provider: Provider, run: Run, onText: OnText) {
+  return provider === 'claude' ? answerClaude(run, onText) : answerCompatible(provider, run, onText)
+}
+
+async function answerClaude(run: Run, onText: OnText): Promise<Answer> {
   const client = new Anthropic({ timeout: 100_000, maxRetries: 1 })
   const stream = client.beta.messages.stream({
     model: run.model_id,
@@ -57,5 +72,75 @@ export async function answer(run: Run, onText: (text: string) => void): Promise<
     cut: message.stop_reason === 'max_tokens',
     input: sum((usage) => usage.input_tokens),
     output: sum((usage) => usage.output_tokens),
+  }
+}
+
+// Gemini и DeepSeek принимают запросы в формате OpenAI Chat Completions.
+const BASE = {
+  gemini: () => process.env.GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta/openai',
+  deepseek: () => process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com',
+}
+
+type Chunk = {
+  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]
+  usage?: { prompt_tokens: number; total_tokens: number } | null
+}
+
+async function answerCompatible(provider: 'gemini' | 'deepseek', run: Run, onText: OnText): Promise<Answer> {
+  const response = await fetch(`${BASE[provider]()}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env[PROVIDERS[provider].key]}` },
+    body: JSON.stringify({
+      model: run.model_id,
+      max_tokens: run.max_tokens,
+      reasoning_effort: 'low',
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [{ role: 'system', content: systemPrompt(run) }, ...run.messages],
+    }),
+    signal: AbortSignal.timeout(100_000),
+  })
+  if (!response.ok || !response.body) {
+    const detail = (await response.text()).slice(0, 500)
+    const badKey = [401, 402, 403].includes(response.status) || /api key/i.test(detail)
+    const code = response.status === 429 || response.status === 503 ? 'ai_busy' : badKey ? 'ai_key' : 'ai_failed'
+    throw new AiError(code, `${provider} ${response.status}: ${detail}`)
+  }
+  onText('')
+
+  let text = ''
+  let finish = ''
+  let usage: Chunk['usage'] = null
+  let buffer = ''
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += value
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      const data = line.startsWith('data:') ? line.slice(5).trim() : ''
+      if (!data || data === '[DONE]') continue
+      const chunk = JSON.parse(data) as Chunk
+      const choice = chunk.choices?.[0]
+      if (choice?.delta?.content) {
+        text += choice.delta.content
+        onText(choice.delta.content)
+      }
+      if (choice?.finish_reason) finish = choice.finish_reason
+      if (chunk.usage) usage = chunk.usage
+    }
+  }
+  const cut = finish === 'length'
+  const refused = finish === 'content_filter' || (finish === 'stop' && !text)
+  if (!usage || !(cut || refused || finish === 'stop')) throw new AiError('ai_failed', `${provider}: ответ оборван (${finish || 'без причины'})`)
+  return {
+    text,
+    refused,
+    cut,
+    input: usage.prompt_tokens,
+    // Gemini не включает размышления в completion_tokens, но оплачиваются и они.
+    output: usage.total_tokens - usage.prompt_tokens,
   }
 }

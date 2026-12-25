@@ -1,7 +1,7 @@
 import { after, type NextRequest } from 'next/server'
-import { answer, type Answer, type Run } from '@/lib/ai'
+import { AiError, answer, type Answer, type Run } from '@/lib/ai'
 import type { ChatEvent } from '@/lib/chat-events'
-import { aiReady } from '@/lib/config'
+import { aiProvider } from '@/lib/config'
 import { serviceClient } from '@/lib/service'
 import { serverClient } from '@/lib/supabase-server'
 
@@ -10,7 +10,8 @@ export const maxDuration = 120
 const fail = (code: string, status: number) => Response.json({ code }, { status })
 
 export async function POST(request: NextRequest) {
-  if (!aiReady()) return fail('ai_not_configured', 503)
+  const provider = aiProvider()
+  if (!provider) return fail('ai_not_configured', 503)
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!body) return fail('invalid_message', 400)
 
@@ -21,6 +22,7 @@ export async function POST(request: NextRequest) {
     p_conversation: body.conversation ?? null,
     p_client_id: body.clientId,
     p_text: body.text,
+    p_provider: provider,
   })
   if (error) return fail(error.message, 400)
   const run = data as Run
@@ -42,16 +44,18 @@ export async function POST(request: NextRequest) {
     let result: Answer | null = null
     let started = false
     let streamed = ''
+    let code = 'ai_failed'
     try {
-      result = await answer(run, (text) => {
+      result = await answer(provider!, run, (text) => {
         started = true
         streamed += text
-        send({ type: 'text', text })
+        if (text) send({ type: 'text', text })
       })
     } catch (cause) {
+      if (cause instanceof AiError) code = cause.code
       console.error('ai run failed', run.run_id, cause instanceof Error ? cause.message : cause)
     }
-    // До первого слова ничего не потрачено. После обрыва расход неизвестен,
+    // До начала ответа ничего не потрачено. После обрыва расход неизвестен,
     // и база оставляет верхнюю оценку.
     const unknown = started ? null : 0
     const { error } = await serviceClient().rpc('finish_ai_run', {
@@ -63,7 +67,7 @@ export async function POST(request: NextRequest) {
     })
     if (error) console.error('finish_ai_run failed', run.run_id, error.message)
 
-    if (!result || error) send({ type: 'error', code: 'ai_failed' })
+    if (!result || error) send({ type: 'error', code })
     else send({ type: 'done', ...(result.refused ? { note: 'refused' } : result.cut && { note: 'cut' }) })
     if (open) controller.close()
     open = false

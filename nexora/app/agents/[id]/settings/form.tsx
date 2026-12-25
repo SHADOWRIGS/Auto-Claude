@@ -56,7 +56,7 @@ export function AgentForm({ agent, smart }: { agent: Agent; smart: boolean }) {
         Модель
         <select name="model" defaultValue={agent.model}>
           <option value="fast">Быстрая: простые вопросы, почти не тратит лимит</option>
-          <option value="smart" disabled={!smart}>Умная: сложные задачи, тратит лимит в 20 раз быстрее{smart ? '' : ' (тариф Pro)'}</option>
+          <option value="smart" disabled={!smart}>Умная: сложные задачи, быстрее тратит лимит{smart ? '' : ' (тариф Pro)'}</option>
         </select>
       </label>
       <label className="check">

@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { Chat, type Message } from '@/components/chat'
 import { Shell } from '@/components/shell'
 import { requireAccess } from '@/lib/access'
+import { aiNotice } from '@/lib/config'
 import { isId, loadAgent } from '@/lib/load-agent'
 
 export default async function ChatPage({ params }: PageProps<'/chat/[id]'>) {
@@ -20,7 +21,7 @@ export default async function ChatPage({ params }: PageProps<'/chat/[id]'>) {
   if (error) throw new Error(`messages: ${error.message}`)
   return (
     <Shell session={session}>
-      <Chat key={id} agent={agent} conversation={id} initial={(messages as Message[]).reverse()} />
+      <Chat key={id} agent={agent} conversation={id} initial={(messages as Message[]).reverse()} notice={aiNotice()} />
     </Shell>
   )
 }

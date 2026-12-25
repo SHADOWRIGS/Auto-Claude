@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Shell } from '@/components/shell'
 import { requireAccess } from '@/lib/access'
-import { aiReady, billingReady } from '@/lib/config'
+import { aiProvider, billingReady, PROVIDERS } from '@/lib/config'
 import { proPrice } from '@/lib/stripe'
 import { LimitsForm } from './limits-form'
 import { RegistrationToggle } from './registration-toggle'
@@ -38,6 +38,7 @@ export default async function OwnerPage() {
   const { supabase, access } = session
   if (!access.is_owner) redirect('/app')
   const paid = billingReady()
+  const provider = aiProvider()
   const [overview, logs, price] = await Promise.all([
     supabase.rpc('owner_overview'),
     supabase.from('audit_logs').select('id, created_at, actor_id, action').order('id', { ascending: false }).limit(50),
@@ -69,7 +70,9 @@ export default async function OwnerPage() {
       <section>
         <h2>Агенты</h2>
         <p className="muted">
-          {aiReady() ? 'Ключ Claude API подключён.' : 'Агенты не отвечают: добавьте ANTHROPIC_API_KEY и SUPABASE_SECRET_KEY в настройки хостинга.'}
+          {provider
+            ? `Отвечает ${PROVIDERS[provider].name}.`
+            : 'Агенты не отвечают: добавьте в настройки хостинга SUPABASE_SECRET_KEY и ключ GEMINI_API_KEY, DEEPSEEK_API_KEY или ANTHROPIC_API_KEY.'}
         </p>
         <LimitsForm enabled={data.ai_enabled} daily={data.ai_daily_usd} free={data.free_usd} pro={data.pro_usd} owner={data.owner_usd} />
       </section>

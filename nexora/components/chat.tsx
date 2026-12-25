@@ -35,7 +35,9 @@ async function* readEvents(body: ReadableStream<BufferSource>) {
   }
 }
 
-export function Chat({ agent, conversation, initial }: { agent: Agent; conversation?: string; initial: Message[] }) {
+type Props = { agent: Agent; conversation?: string; initial: Message[]; notice: string }
+
+export function Chat({ agent, conversation, initial, notice }: Props) {
   const router = useRouter()
   const [messages, setMessages] = useState(initial)
   const moved = conversation !== undefined && carried.chat === conversation
@@ -187,7 +189,7 @@ export function Chat({ agent, conversation, initial }: { agent: Agent; conversat
           />
           <button disabled={answer !== null || !draft.trim()}>Отправить</button>
         </div>
-        <p className="hint">Отвечает AI и может ошибаться. Сообщения обрабатывает Claude компании Anthropic.</p>
+        <p className="hint">Отвечает AI и может ошибаться. {notice}</p>
       </form>
     </div>
   )

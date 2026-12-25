@@ -16,19 +16,22 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true })
 
 const fake = await startFakeSupabase(54399)
 const services = await startFakeServices(54398)
-const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', '3100', '-H', '127.0.0.1'], {
+const start = (port, ai) => spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', port, '-H', '127.0.0.1'], {
   stdio: 'inherit',
   env: {
     ...process.env,
     SUPABASE_SECRET_KEY: SERVICE_KEY,
-    ANTHROPIC_API_KEY: 'test',
-    ANTHROPIC_BASE_URL: SERVICES,
+    ...ai,
     STRIPE_SECRET_KEY: 'sk_test_fake',
     STRIPE_PRICE_PRO: 'price_test',
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     STRIPE_API_BASE: SERVICES,
   },
 })
+const app = start('3100', { GEMINI_API_KEY: 'test', GEMINI_BASE_URL: `${SERVICES}/openai` })
+// Та же база, но отвечает Claude.
+const CLAUDE_APP = 'http://127.0.0.1:3101'
+const claudeApp = start('3101', { ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: SERVICES })
 const browser = await chromium.launch()
 const problems = []
 
@@ -78,7 +81,8 @@ async function addDevice(page, name) {
 
 try {
   for (let i = 0; ; i++) {
-    if (await fetch(`${APP}/login`).then((r) => r.ok, () => false)) break
+    const ready = await Promise.all([APP, CLAUDE_APP].map((url) => fetch(`${url}/login`).then((r) => r.ok, () => false)))
+    if (ready.every(Boolean)) break
     assert(i < 50, 'приложение не запустилось')
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
@@ -158,10 +162,14 @@ try {
   await shot(owner, 'chat')
   step('агент создан из шаблона, отвечает потоком и помнит переписку')
 
-  services.state.failNext = true
+  services.state.fail = [400, 'API key not valid. Please pass a valid API key.']
   await owner.getByLabel('Сообщение').fill('Вопрос со сбоем')
   await button(owner, 'Отправить').click()
-  await see(owner, 'Агент не смог ответить')
+  await see(owner, 'не принял ключ')
+  services.state.fail = [429, 'quota']
+  await owner.getByLabel('Сообщение').fill('Вопрос со сбоем')
+  await button(owner, 'Отправить').click()
+  await see(owner, 'исчерпан его бесплатный лимит')
   assert.equal(await owner.getByLabel('Сообщение').inputValue(), 'Вопрос со сбоем')
   await button(owner, 'Отправить').click()
   await see(owner, 'Вы спросили: «Вопрос со сбоем»')
@@ -188,11 +196,25 @@ try {
   await button(owner, 'Отправить').click()
   await see(owner, 'Вы спросили: «Что на ужин?»')
   const prompt = services.state.prompts.at(-1)
-  assert.equal(prompt.model, 'claude-sonnet-5-6')
+  assert.equal(prompt.model, 'gemini-3.8-flash')
   assert.match(prompt.system, /Планировщик/)
   assert.match(prompt.system, /Не ем мясо/)
   assert.doesNotMatch(prompt.system, /работаю по вечерам/)
   step('настройки и память меняют ответы, забытый факт больше не передаётся')
+
+  // 500 входных и 100 выходных токенов, включая размышления, по цене gemini-3.8-flash.
+  assert.deepEqual(await fake.q("select provider, model, cost_usd::float as cost from public.ai_runs order by created_at desc limit 1"), [{ provider: 'gemini', model: 'smart', cost: 0.0015 }])
+  step('расход Gemini учтён вместе с размышлениями')
+
+  await owner.goto(chatUrl.replace(APP, CLAUDE_APP))
+  await see(owner, 'Claude компании Anthropic')
+  await owner.getByLabel('Сообщение').fill('Вопрос для Claude')
+  await button(owner, 'Отправить').click()
+  await see(owner, 'Вы спросили: «Вопрос для Claude»')
+  assert.equal(services.state.prompts.at(-1).model, 'claude-sonnet-5-6')
+  await owner.goto(chatUrl)
+  await see(owner, 'Google Gemini')
+  step('с ключом Anthropic отвечает Claude')
 
   // Человек ушёл со страницы посреди ответа: ответ должен дописаться в чат.
   services.state.delay = 1500
@@ -333,6 +355,7 @@ try {
 } finally {
   await browser.close()
   app.kill()
+  claudeApp.kill()
   services.close()
   await fake.close()
 }
